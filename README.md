@@ -18,89 +18,55 @@ It combines them into a working **Virtual File System (VFS)** + **Stack-based Vi
 ## Repository Structure
 
 ```text
-embedded_suite/
-├── Makefile
-├── README.md
-├── common/
-│   ├── vm.h
-│   └── opcodes.h
-├── firmware/
-│   ├── main.c          # VM + entry point
-│   ├── hw_hal.c        # Mock Flash & UART hardware
-│   ├── hw_hal.h
-│   ├── vfs.c           # Virtual File System
-│   └── vfs.h
-└── host/
-    └── compiler.py     # Simple bytecode assembler
+common/    vm.h, opcodes.h, image.h/.c   (shared by firmware + host format)
+firmware/  main.c vm.c vfs.c hw_hal.c console.c loader.c   (portable, no MCU code)
+port/      hw_port.h  port_sim.c  port_stm32f4.c           (the ONLY files you port)
+host/      compiler.py (assembler -> .bin image)  upload.py (UART programmer)
+tests/     run_tests.sh, stub/stm32f4xx.h
 ```
 
-## Quick Start (Host Simulation)
+## Host simulation
 
 ```bash
-# Build the firmware simulation
-make
-
-# Run it
-./firmware_sim
+make run     # assembles example.asm, uses it as the sim "flash", boots the VM
+make test    # 14 regression checks (upload, CRC, VM safety, ...)
 ```
 
 Expected output:
 
 ```text
 --- Firmware Boot ---
-Loaded 6 bytes from Flash.
+Loaded 7 bytes from Flash.
 Executing Bytecode...
 Output: 15
 VM Halted.
 ```
 
-## How It Works
+## Architecture
 
-### VFS (Image 1 – Function Pointer Struct)
+- `struct file_ops` (open/read/write/close) is unchanged; devices `flash` and `uart` register with the VFS.
+- `hw_hal.c` builds those ops on six primitives from `port/hw_port.h`; this is the only interface a new MCU must implement.
+- `opcode_table[256]` is the VM dispatch table (unchanged). VM errors (overflow, underflow, bad opcode, missing HALT) are reported, never UB.
+- Program image: `"VMB1" | u16 len | u16 ver | u32 crc32 | bytecode`. The firmware validates magic and CRC before running.
+- Output (`PRINT`, boot messages) goes through the VFS `uart` device, so it appears on the real serial port on hardware.
 
-`struct file_ops` holds function pointers for `open` / `read` / `write` / `close`.  
-Devices (mock SPI Flash, UART) register themselves. User code talks only to the VFS API.
+## Running on real hardware (STM32F4 reference port, included)
 
-### Virtual Machine (Image 1 + Image 2)
+1. Wiring: USART2 PA2/PA3 (ST-LINK VCP), W25Qxx on SPI1 (PA5 SCK, PA6 MISO, PA7 MOSI, PA4 /CS). Assumes the default 16 MHz HSI clock; adjust `PORT_CPU_HZ` if you set up a PLL.
+2. Build (needs `arm-none-eabi-gcc` + CMSIS/device headers, startup file, linker script from your STM32Cube package):
+   ```bash
+   make stm32 CMSIS_INC="-I<CMSIS>/Include -I<Device>/Include" DEFS=-DSTM32F446xx \
+        STARTUP=startup_stm32f446xx.s LDSCRIPT=STM32F446RETx_FLASH.ld
+   ```
+   Flash `firmware.bin` with ST-LINK / `st-flash` / OpenOCD.
+3. Compile a program on the host: `python3 host/compiler.py prog.asm prog.bin`
+4. Reset the board and within the 1.5 s boot window run: `python3 host/upload.py prog.bin /dev/ttyACM0`
+   (the loader CRC-checks, erases and programs the SPI flash). Alternatively, program `prog.bin` at flash offset 0 with an external programmer.
+5. On every boot the MCU mounts the VFS, loads and verifies the image from flash, and runs the VM; output appears on the serial console.
 
-- An array of function pointers (`OpcodeFn opcode_table[256]`) acts as the dispatch table.
-- Bytecode is read from the “flash” device exactly like the classic `while ((c = getc(f)) ...)` loop.
-- Opcodes: `PUSH`, `ADD`, `PRINT`, `HALT`.
+Porting to another MCU: copy `port/port_stm32f4.c`, re-implement the same functions (`port_init`, `port_uart_read/write`, `port_flash_read/write/erase_sector`, `port_boot_window_ms`, `port_halt`) with that vendor's registers or HAL, and add it to the build. Nothing else changes.
 
-### Bridging to Real Firmware
-
-Replace the bodies of the functions in `hw_hal.c` with real HAL calls:
-
-- SPI Flash → `HAL_SPI_Receive` / flash driver
-- UART → `HAL_UART_Receive`
-
-The VFS, VM, and application logic stay identical.
-
-## Host Tool: Bytecode Compiler
-
-```bash
-# Example assembly
-cat > example.asm << 'EOF'
-PUSH 5
-PUSH 10
-ADD
-PRINT
-HALT
-EOF
-
-python3 host/compiler.py example.asm
-# → example.bin
-```
-
-You can then load the generated binary into the mock flash (or transfer it over UART on real hardware).
-
-## Next Steps for Real Hardware
-
-1. Port `hw_hal.c` to your MCU’s HAL / register-level drivers.
-2. Keep the exact same `struct file_ops` and opcode table.
-3. Use the Python compiler on the host to generate bytecode.
-4. Transfer the `.bin` via UART, USB, or external flash programmer.
-5. The MCU boots, mounts the VFS, loads bytecode, and runs the VM.
+`make check-stm32` syntax-checks the STM32 port on the host with a stub header. It has not been run on silicon, so verify the register setup against your board's reference manual.
 
 ## License
 

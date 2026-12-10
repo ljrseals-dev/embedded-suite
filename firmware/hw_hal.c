@@ -1,78 +1,75 @@
+/* Generic device layer: turns the port_* primitives into struct file_ops.
+ * Contains no MCU-specific code. */
 #include "hw_hal.h"
-#include <string.h>
-#include <stdio.h>
+#include "hw_port.h"
 
-// --- Mock SPI Flash Implementation ---
-// Simulates a memory array holding our bytecode
-static unsigned char flash_memory[1024] = {
-    // Simple bytecode: PUSH 5, PUSH 10, ADD, PRINT, HALT
-    0x01, 5,   // PUSH
-    0x01, 10,  // PUSH
-    0x02,      // ADD
-    0x03,      // PRINT
-    0x00       // HALT
-};
-static int flash_read_pos = 0;
+/* ---- Flash: sequential read/write from offset 0 on each open ---- */
+static uint32_t flash_pos;
+static uint32_t flash_erased_upto;
 
-int flash_open(const char *path) {
+static int flash_open(const char *path) {
     (void)path;
-    flash_read_pos = 0; // Reset read pointer
+    flash_pos = 0;
+    flash_erased_upto = 0;
     return 0;
 }
 
-int flash_read(int fd, char *buf, int count) {
+static int flash_read(int fd, char *buf, int count) {
     (void)fd;
-    // Read from our mock SPI memory
-    if (flash_read_pos + count > (int)sizeof(flash_memory)) {
-        count = sizeof(flash_memory) - flash_read_pos;
-    }
-    if (count <= 0) return 0;
-    memcpy(buf, &flash_memory[flash_read_pos], count);
-    flash_read_pos += count;
+    if (count <= 0 || flash_pos >= PORT_FLASH_SIZE) return 0;
+    if ((uint32_t)count > PORT_FLASH_SIZE - flash_pos)
+        count = (int)(PORT_FLASH_SIZE - flash_pos);
+    if (port_flash_read(flash_pos, (uint8_t *)buf, (uint32_t)count) < 0) return -1;
+    flash_pos += (uint32_t)count;
     return count;
 }
 
-int flash_close(int fd) {
+static int flash_write(int fd, const char *buf, int count) {
     (void)fd;
-    return 0;
+    if (count <= 0) return 0;
+    if ((uint32_t)count > PORT_FLASH_SIZE - flash_pos) return -1;
+    /* erase each sector the first time we enter it */
+    while (flash_erased_upto < flash_pos + (uint32_t)count) {
+        if (port_flash_erase_sector(flash_erased_upto) < 0) return -1;
+        flash_erased_upto += PORT_FLASH_SECTOR_SIZE;
+    }
+    if (port_flash_write(flash_pos, (const uint8_t *)buf, (uint32_t)count) < 0) return -1;
+    flash_pos += (uint32_t)count;
+    return count;
 }
+
+static int flash_close(int fd) { (void)fd; return 0; }
 
 struct file_ops flash_ops = {
-    .open = flash_open,
-    .read = flash_read,
-    .write = NULL,
-    .close = flash_close
+    .open = flash_open, .read = flash_read,
+    .write = flash_write, .close = flash_close
 };
 
-// --- Mock UART Implementation ---
-// Simulates reading a file over a serial port
-int uart_open(const char *path) {
-    (void)path;
-    return 0;
+/* ---- UART ---- */
+static int uart_timeout_ms = 100;
+void hw_uart_set_timeout(int ms) { uart_timeout_ms = ms; }
+
+static int uart_open(const char *path) { (void)path; return 0; }
+
+static int uart_read(int fd, char *buf, int count) {
+    (void)fd;
+    return port_uart_read((uint8_t *)buf, count, uart_timeout_ms);
 }
 
-int uart_read(int fd, char *buf, int count) {
+static int uart_write(int fd, const char *buf, int count) {
     (void)fd;
-    const char *msg = "Hello from UART!\n";
-    int len = (int)strlen(msg);
-    if (count > len) count = len;
-    memcpy(buf, msg, count);
-    return count;
+    return port_uart_write((const uint8_t *)buf, count);
 }
 
-int uart_close(int fd) {
-    (void)fd;
-    return 0;
-}
+static int uart_close(int fd) { (void)fd; return 0; }
 
 struct file_ops uart_ops = {
-    .open = uart_open,
-    .read = uart_read,
-    .write = NULL,
-    .close = uart_close
+    .open = uart_open, .read = uart_read,
+    .write = uart_write, .close = uart_close
 };
 
 void hw_init(void) {
+    port_init();
     vfs_register("flash", &flash_ops);
     vfs_register("uart", &uart_ops);
 }

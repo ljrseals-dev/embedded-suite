@@ -13,58 +13,48 @@ static struct vfs_device devices[MAX_DEVICES];
 static int device_count = 0;
 
 void vfs_register(const char *name, struct file_ops *ops) {
-    if (device_count < MAX_DEVICES) {
-        strncpy(devices[device_count].name, name, 15);
-        devices[device_count].name[15] = '\0';
+    if (device_count < MAX_DEVICES && name && ops) {
+        strncpy(devices[device_count].name, name, sizeof(devices[0].name) - 1);
+        devices[device_count].name[sizeof(devices[0].name) - 1] = '\0';
         devices[device_count].ops = ops;
         devices[device_count].is_open = 0;
         device_count++;
     }
 }
 
-// Helper to find device index
 static int find_device(const char *name) {
-    for (int i = 0; i < device_count; i++) {
+    for (int i = 0; i < device_count; i++)
         if (strcmp(devices[i].name, name) == 0) return i;
-    }
     return -1;
+}
+
+static int valid_open_fd(int fd) {
+    return fd >= 0 && fd < device_count && devices[fd].is_open && devices[fd].ops;
 }
 
 int vfs_open(const char *name) {
     int idx = find_device(name);
-    if (idx >= 0 && devices[idx].ops && devices[idx].ops->open) {
-        int res = devices[idx].ops->open(name);
-        if (res >= 0) {
-            devices[idx].is_open = 1;
-            return idx; // Return device index as File Descriptor
-        }
-    }
-    return -1;
+    if (idx < 0 || devices[idx].is_open) return -1;   /* unknown or already open */
+    if (!devices[idx].ops || !devices[idx].ops->open) return -1;
+    if (devices[idx].ops->open(name) < 0) return -1;
+    devices[idx].is_open = 1;
+    return idx;                                       /* fd == device index */
 }
 
 int vfs_read(int fd, char *buf, int count) {
-    if (fd >= 0 && fd < device_count && devices[fd].is_open &&
-        devices[fd].ops && devices[fd].ops->read) {
+    if (valid_open_fd(fd) && devices[fd].ops->read)
         return devices[fd].ops->read(fd, buf, count);
-    }
     return -1;
 }
 
 int vfs_write(int fd, const char *buf, int count) {
-    if (fd >= 0 && fd < device_count && devices[fd].is_open &&
-        devices[fd].ops && devices[fd].ops->write) {
+    if (valid_open_fd(fd) && devices[fd].ops->write)
         return devices[fd].ops->write(fd, buf, count);
-    }
     return -1;
 }
 
 int vfs_close(int fd) {
-    if (fd >= 0 && fd < device_count && devices[fd].is_open) {
-        devices[fd].is_open = 0;
-        if (devices[fd].ops && devices[fd].ops->close) {
-            return devices[fd].ops->close(fd);
-        }
-        return 0;
-    }
-    return -1;
+    if (!valid_open_fd(fd)) return -1;
+    devices[fd].is_open = 0;                           /* always release the slot */
+    return devices[fd].ops->close ? devices[fd].ops->close(fd) : 0;
 }

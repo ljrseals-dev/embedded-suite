@@ -1,0 +1,6 @@
+# 5 + 10
+PUSH 5
+PUSH 10
+ADD
+PRINT
+HALT
