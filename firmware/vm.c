@@ -118,6 +118,10 @@ void vm_run(VM *vm) {
     if (vm->error != VM_OK) console_printf("VM Error: %s\n", vm_error_str(vm->error));
 }
 
+uint32_t vm_abi_version(void) {
+    return VM_ABI_VERSION;
+}
+
 int32_t vm_execute(const unsigned char *code, int32_t size, VMPrintFn callback,
                void *context, VMResult *result) {
     VM vm;

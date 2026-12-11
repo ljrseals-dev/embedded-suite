@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define STACK_SIZE 256
+#define VM_ABI_VERSION 1u
 
 /*
  * VM v1 arithmetic and execution contract:
@@ -65,6 +66,7 @@ const char *vm_error_str(int err);
  * final machine state to result. PRINT events are delivered synchronously to
  * callback when non-NULL. The caller owns code and result storage.
  */
+uint32_t vm_abi_version(void);
 int32_t vm_execute(const unsigned char *code, int32_t size, VMPrintFn callback,
                void *context, VMResult *result);
 

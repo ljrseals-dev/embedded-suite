@@ -158,6 +158,7 @@ static void capture_print(int32_t value, void *context) {
 }
 
 static void test_print_callback_and_c_api(void) {
+    CHECK(vm_abi_version() == VM_ABI_VERSION);
     const unsigned char code[] = {
         OP_PUSH, 7, OP_PUSH, 8, OP_ADD, OP_PRINT, OP_HALT
     };
