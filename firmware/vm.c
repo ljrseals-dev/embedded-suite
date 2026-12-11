@@ -118,7 +118,7 @@ void vm_run(VM *vm) {
     if (vm->error != VM_OK) console_printf("VM Error: %s\n", vm_error_str(vm->error));
 }
 
-int vm_execute(const unsigned char *code, int size, VMPrintFn callback,
+int32_t vm_execute(const unsigned char *code, int32_t size, VMPrintFn callback,
                void *context, VMResult *result) {
     VM vm;
     if (result == NULL) return VM_ERR_INVALID_ARGUMENT;
@@ -126,12 +126,12 @@ int vm_execute(const unsigned char *code, int size, VMPrintFn callback,
     vm_init(&vm, code, size);
     vm_set_print_callback(&vm, callback, context);
     vm_run(&vm);
-    result->sp = vm.sp;
-    result->pc = vm.pc;
-    result->halted = vm.halted;
-    result->error = vm.error;
+    result->sp = (uint32_t)vm.sp;
+    result->pc = (uint32_t)vm.pc;
+    result->halted = (int32_t)vm.halted;
+    result->error = (int32_t)vm.error;
     if (vm.sp <= STACK_SIZE) {
         memcpy(result->stack, vm.stack, vm.sp * sizeof(vm.stack[0]));
     }
-    return (int)vm.error;
+    return (int32_t)vm.error;
 }

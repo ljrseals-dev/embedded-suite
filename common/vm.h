@@ -31,10 +31,10 @@ typedef void (*VMPrintFn)(int32_t value, void *context);
 
 typedef struct {
     int32_t stack[STACK_SIZE];
-    size_t sp;
-    size_t pc;
-    int halted;
-    enum vm_error error;
+    uint32_t sp;
+    uint32_t pc;
+    int32_t halted;
+    int32_t error;
 } VMResult;
 
 typedef struct {
@@ -65,7 +65,7 @@ const char *vm_error_str(int err);
  * final machine state to result. PRINT events are delivered synchronously to
  * callback when non-NULL. The caller owns code and result storage.
  */
-int vm_execute(const unsigned char *code, int size, VMPrintFn callback,
+int32_t vm_execute(const unsigned char *code, int32_t size, VMPrintFn callback,
                void *context, VMResult *result);
 
 #endif
