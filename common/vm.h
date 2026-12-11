@@ -27,6 +27,16 @@ enum vm_error {
     VM_ERR_INVALID_STATE
 };
 
+typedef void (*VMPrintFn)(int32_t value, void *context);
+
+typedef struct {
+    int32_t stack[STACK_SIZE];
+    size_t sp;
+    size_t pc;
+    int halted;
+    enum vm_error error;
+} VMResult;
+
 typedef struct {
     int32_t stack[STACK_SIZE];
     size_t sp;                 /* number of occupied cells: 0..STACK_SIZE */
@@ -35,6 +45,8 @@ typedef struct {
     size_t code_size;
     int halted;
     enum vm_error error;
+    VMPrintFn print_fn;        /* optional host callback for PRINT */
+    void *print_context;
 } VM;
 
 typedef void (*OpcodeFn)(VM *);
@@ -43,8 +55,17 @@ typedef void (*OpcodeFn)(VM *);
 extern OpcodeFn opcode_table[256];
 
 /* Negative sizes and NULL code with nonzero size are rejected. */
-void        vm_init(VM *vm, const unsigned char *code, int size);
-void        vm_run(VM *vm);
+void vm_init(VM *vm, const unsigned char *code, int size);
+void vm_set_print_callback(VM *vm, VMPrintFn callback, void *context);
+void vm_run(VM *vm);
 const char *vm_error_str(int err);
+
+/*
+ * Stable C integration entry point. Returns a vm_error value and copies the
+ * final machine state to result. PRINT events are delivered synchronously to
+ * callback when non-NULL. The caller owns code and result storage.
+ */
+int vm_execute(const unsigned char *code, int size, VMPrintFn callback,
+               void *context, VMResult *result);
 
 #endif
