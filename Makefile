@@ -5,12 +5,16 @@ CORE    = firmware/main.c firmware/vm.c firmware/vfs.c firmware/hw_hal.c \
           firmware/console.c firmware/loader.c common/image.c
 
 TARGET  = firmware_sim
+VM_TEST = tests/test_vm
 
 .PHONY: all run test clean check-stm32 stm32
 all: $(TARGET)
 
 $(TARGET): $(CORE) port/port_sim.c
 	$(CC) $(CFLAGS) $(INC) -o $@ $(CORE) port/port_sim.c
+
+$(VM_TEST): tests/test_vm.c tests/vm_console_stub.c firmware/vm.c common/vm.h common/opcodes.h
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_vm.c tests/vm_console_stub.c firmware/vm.c
 
 example.bin: host/compiler.py example.asm
 	python3 host/compiler.py example.asm example.bin
@@ -22,7 +26,8 @@ flash.img: example.bin
 run: $(TARGET) flash.img
 	./$(TARGET)
 
-test: $(TARGET)
+test: $(TARGET) $(VM_TEST)
+	./$(VM_TEST)
 	sh tests/run_tests.sh
 
 # Syntax-check the register-level STM32 port on the host using a stub header
@@ -42,4 +47,4 @@ stm32:
 	$(ARM)-objcopy -O binary firmware.elf firmware.bin
 
 clean:
-	rm -f $(TARGET) flash.img example.bin firmware.elf firmware.bin tests/*.tmp
+	rm -f $(TARGET) $(VM_TEST) flash.img example.bin firmware.elf firmware.bin tests/*.tmp
