@@ -1,0 +1,41 @@
+name: C firmware and VM tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Host tests (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Build and run VM plus simulator tests
+        run: make CC=${{ matrix.cc }} test
+      - name: Syntax-check STM32 port
+        run: make CC=${{ matrix.cc }} check-stm32
+
+  sanitizers:
+    name: AddressSanitizer and UndefinedBehaviorSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Build and run tests with sanitizers
+        run: |
+          make clean
+          make CC=gcc CFLAGS="-Wall -Wextra -Wpedantic -g -std=c11 -D_POSIX_C_SOURCE=200809L -fsanitize=address,undefined -fno-omit-frame-pointer" test
