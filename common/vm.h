@@ -1,25 +1,40 @@
 #ifndef VM_H
 #define VM_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #define STACK_SIZE 256
 
+/*
+ * VM v1 arithmetic and execution contract:
+ * - Stack cells are exactly signed 32-bit integers.
+ * - PUSH consumes one unsigned byte and zero-extends it to int32_t (0..255).
+ * - ADD computes lhs + rhs with a wider intermediate; overflow is an error.
+ * - ADD/stack failures do not mutate the operand stack.
+ * - PRINT observes (does not pop) the top cell.
+ * - A program is successful only after executing HALT.
+ */
 enum vm_error {
     VM_OK = 0,
     VM_ERR_STACK_OVERFLOW,
     VM_ERR_STACK_UNDERFLOW,
-    VM_ERR_TRUNCATED,     /* PUSH with no argument byte */
+    VM_ERR_TRUNCATED,
     VM_ERR_BAD_OPCODE,
-    VM_ERR_NO_HALT        /* ran off the end of the program */
+    VM_ERR_NO_HALT,
+    VM_ERR_ARITH_OVERFLOW,
+    VM_ERR_INVALID_ARGUMENT,
+    VM_ERR_INVALID_STATE
 };
 
 typedef struct {
-    int stack[STACK_SIZE];
-    int sp;                 /* stack pointer */
-    int pc;                 /* program counter */
+    int32_t stack[STACK_SIZE];
+    size_t sp;                 /* number of occupied cells: 0..STACK_SIZE */
+    size_t pc;                 /* next byte to execute */
     const unsigned char *code;
-    int code_size;
+    size_t code_size;
     int halted;
-    int error;              /* enum vm_error */
+    enum vm_error error;
 } VM;
 
 typedef void (*OpcodeFn)(VM *);
@@ -27,6 +42,7 @@ typedef void (*OpcodeFn)(VM *);
 /* Dispatch table: opcode byte -> handler */
 extern OpcodeFn opcode_table[256];
 
+/* Negative sizes and NULL code with nonzero size are rejected. */
 void        vm_init(VM *vm, const unsigned char *code, int size);
 void        vm_run(VM *vm);
 const char *vm_error_str(int err);
